@@ -752,10 +752,8 @@ body[data-ds-dark-theme] .po-popover,body[data-ds-dark-theme] .po-notice{--po-su
 .po-popover,.po-notice{box-shadow:var(--po-shadow);animation:po-reveal 150ms ease-out}
 .po-notice{width:max-content;overflow-wrap:anywhere}
 .po-popover{width:264px;padding:6px;overscroll-behavior:contain}
-.po-popover-history{width:min(420px,calc(100vw - 24px));max-width:min(420px,calc(100vw - 24px));max-height:min(540px,calc(100vh - 96px))}
-.po-history-section{display:flex;flex-direction:column;gap:4px;min-width:0}
-.po-history-section+.po-history-section{margin-top:10px;padding-top:10px;border-top:1px solid var(--dsw-alias-border-l2)}
-.po-history-trigger[aria-expanded=true]{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}
+.po-popover-favorites{width:min(420px,calc(100vw - 24px));max-width:min(420px,calc(100vw - 24px));max-height:min(540px,calc(100vh - 96px))}
+.po-favorites-trigger[aria-expanded=true]{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}
 .po-popover-title{margin:5px 9px;color:var(--po-fg)}
 .po-menu-item{align-items:center;padding:6px 9px;min-height:44px;overflow-wrap:anywhere}
 .po-menu-item[aria-checked=true]{background:var(--po-active)}
@@ -1514,7 +1512,6 @@ body[data-ds-dark-theme] .po-popover,body[data-ds-dark-theme] .po-notice{--po-su
       const phaseKey = phaseKeyOf(inputState)
       const settings = useSettings()
       const defaults = useDefaults()
-      const history = useHistory()
       const favorites = useFavorites()
       const useWorkspaces = props === undefined ? undefined : props.useWorkspaces
       const useSessions = props === undefined ? undefined : props.useSessions
@@ -2107,11 +2104,6 @@ body[data-ds-dark-theme] .po-popover,body[data-ds-dark-theme] .po-notice{--po-su
         })
       }
 
-      const copyHistory = async (record, version) => {
-        const ok = await copyText(version === 'original' ? record.original : record.optimized)
-        setNotice({ kind: ok ? 'info' : 'error', text: ok ? '已复制到剪贴板' : '复制失败，请手动选择文本' })
-      }
-
       const copyFavorite = async (favorite) => {
         const ok = await copyText(favorite.text)
         setNotice({ kind: ok ? 'info' : 'error', text: ok ? '已复制到剪贴板' : '复制失败，请手动选择文本' })
@@ -2198,35 +2190,21 @@ body[data-ds-dark-theme] .po-popover,body[data-ds-dark-theme] .po-notice{--po-su
             : null)
         : null
 
-      const historyMenu = menu === 'history'
-        ? h('div', { className: 'po-popover po-popover-history', role: 'dialog', 'aria-label': '历史' },
+      const favoritesMenu = menu === 'favorites'
+        ? h('div', { className: 'po-popover po-popover-favorites', role: 'dialog', 'aria-label': '收藏的提示词' },
           h('div', { className: 'po-row-between' },
-            h('div', { className: 'po-popover-title', style: { margin: 0 } }, '历史'),
+            h('div', { className: 'po-popover-title', style: { margin: 0 } }, '收藏的提示词',
+              favorites.length === 0 ? null : h('span', { className: 'po-badge', style: { marginLeft: 8 } }, `${favorites.length} 条`)),
             h('button', { className: 'po-btn', type: 'button', onClick: () => setMenu('none') }, '关闭')),
-          h('section', { className: 'po-history-section' },
-            h('div', { className: 'po-row-between' },
-              h('div', { className: 'po-mini-label', style: { marginBottom: 0 } }, '收藏的提示词'),
-              favorites.length === 0 ? null : h('span', { className: 'po-badge' }, `${favorites.length} 条`)),
-            h('p', { className: 'po-hint' }, '点击复制即可粘贴到输入框复用。'),
-            h(FavoritesPanel, {
-              favorites,
-              onCopy: copyFavorite,
-              onDelete: (favorite) => {
-                removeFavoritePrompt(favorite.text)
-                setNotice({ kind: 'info', text: '已取消收藏' })
-              },
-            })),
-          h('section', { className: 'po-history-section' },
-            h('div', { className: 'po-mini-label' }, '优化历史'),
-            h('p', { className: 'po-hint' }, '按时间倒序；可复制原稿或优化稿，回填前会确认将替换的当前文字。'),
-            h(HistoryPanel, {
-              history,
-              onBackfill: backfillFromHistory,
-              onCopy: copyHistory,
-              onDelete: (record) => deleteHistoryRecord(record.id),
-              onClear: () => clearHistoryRecords(),
-              emptyText: '暂无优化历史。成功回填后会记录在这里。',
-            })))
+          h('p', { className: 'po-hint' }, '点击复制即可粘贴到输入框复用。'),
+          h(FavoritesPanel, {
+            favorites,
+            onCopy: copyFavorite,
+            onDelete: (favorite) => {
+              removeFavoritePrompt(favorite.text)
+              setNotice({ kind: 'info', text: '已取消收藏' })
+            },
+          }))
         : null
 
       const selectedProfessionName = professionName(displayProfession, defaults, settings.promptOverrides)
@@ -2259,15 +2237,15 @@ body[data-ds-dark-theme] .po-popover,body[data-ds-dark-theme] .po-notice{--po-su
           },
         }, running ? h(Spinner) : notice?.kind === 'done' ? svg(18, h('path', { d: 'm4 12 5 5L20 6', stroke: 'currentColor', strokeWidth: 2.5, strokeLinecap: 'round', strokeLinejoin: 'round' })) : h(OptimizeDraftIcon)),
         h('button', {
-          className: 'po-icon-btn po-history-trigger',
+          className: 'po-icon-btn po-favorites-trigger',
           type: 'button',
           'aria-haspopup': 'dialog',
-          'aria-expanded': menu === 'history' ? 'true' : 'false',
-          'aria-label': '查看历史',
-          title: '查看历史',
-          onClick: (event) => openMenu('history', event),
-        }, h(HistoryIcon, { size: 15 })),
-        professionMenu, historyMenu, noticeNode,
+          'aria-expanded': menu === 'favorites' ? 'true' : 'false',
+          'aria-label': '查看收藏',
+          title: '查看收藏',
+          onClick: (event) => openMenu('favorites', event),
+        }, h(FavoriteIcon, { size: 15 })),
+        professionMenu, favoritesMenu, noticeNode,
         preview === null ? null : h(PreviewModal, {
           preview,
           onClose: () => { setPreview(null); closeTransient() },
