@@ -18,8 +18,10 @@ window.__ModuleLoader__.load({
     const BASE = '/prompt-optimizer'
     const SETTINGS_KEY = 'dsh.prompt-optimizer.settings.v1'
     const HISTORY_KEY = 'dsh.prompt-optimizer.history.v1'
+    const FAVORITES_KEY = 'dsh.prompt-optimizer.favorites.v1'
     const LAST_MATERIALS_KEY = 'dsh.prompt-optimizer.last-materials.v1'
     const MAX_HISTORY = 30
+    const MAX_FAVORITES = 200
     const MAX_UNDO = 12
     const MAX_ATTACHMENTS = 20
     const CLIENT_TIMEOUT_MS = 50_000
@@ -375,6 +377,74 @@ window.__ModuleLoader__.load({
     }
 
     /* ------------------------------------------------------------------ */
+    /* Favorite prompt store                                               */
+    /* ------------------------------------------------------------------ */
+
+    function normalizeFavoriteText(value) {
+      return typeof value === 'string' ? value.trim() : ''
+    }
+
+    function normalizeFavorites(raw) {
+      if (!Array.isArray(raw)) return []
+      const out = []
+      const seen = new Set()
+      for (const item of raw) {
+        const text = normalizeFavoriteText(isObject(item) ? item.text : item)
+        if (text === '' || seen.has(text)) continue
+        seen.add(text)
+        out.push({
+          text,
+          createdAt: isObject(item) && typeof item.createdAt === 'number' && Number.isFinite(item.createdAt)
+            ? item.createdAt
+            : Date.now(),
+        })
+        if (out.length >= MAX_FAVORITES) break
+      }
+      return out
+    }
+
+    let favoritesCache = normalizeFavorites(readStorage(FAVORITES_KEY, []))
+    const favoriteListeners = new Set()
+    const emitFavorites = () => {
+      for (const listener of favoriteListeners) listener()
+    }
+    const persistFavorites = () => {
+      favoritesCache = favoritesCache.slice(0, MAX_FAVORITES)
+      writeStorage(FAVORITES_KEY, favoritesCache)
+    }
+    function isFavoritePrompt(text) {
+      const normalized = normalizeFavoriteText(text)
+      return normalized !== '' && favoritesCache.some((item) => item.text === normalized)
+    }
+    function toggleFavoritePrompt(text) {
+      const normalized = normalizeFavoriteText(text)
+      if (normalized === '') return false
+      const exists = favoritesCache.some((item) => item.text === normalized)
+      favoritesCache = exists
+        ? favoritesCache.filter((item) => item.text !== normalized)
+        : [{ text: normalized, createdAt: Date.now() }, ...favoritesCache].slice(0, MAX_FAVORITES)
+      persistFavorites()
+      emitFavorites()
+      return !exists
+    }
+    function removeFavoritePrompt(text) {
+      const normalized = normalizeFavoriteText(text)
+      if (normalized === '') return
+      favoritesCache = favoritesCache.filter((item) => item.text !== normalized)
+      persistFavorites()
+      emitFavorites()
+    }
+    function subscribeFavorites(listener) {
+      favoriteListeners.add(listener)
+      return () => favoriteListeners.delete(listener)
+    }
+    function useFavorites() {
+      const [, setTick] = React.useState(0)
+      React.useEffect(() => subscribeFavorites(() => setTick((value) => value + 1)), [])
+      return favoritesCache
+    }
+
+    /* ------------------------------------------------------------------ */
     /* Prompt resource catalog                                             */
     /* ------------------------------------------------------------------ */
 
@@ -582,6 +652,11 @@ window.__ModuleLoader__.load({
 .po-btn.po-icon-only{width:28px;padding:0;gap:0}
 .po-icon-btn{box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;padding:0;border:0;border-radius:var(--dsw-radius-sm,8px);background:transparent;color:var(--dsw-alias-label-secondary);cursor:pointer;flex:none}
 .po-icon-btn:hover{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}
+.po-fav-action{box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;flex:none;width:calc(28px + var(--dsh-content-font-delta,0px));height:calc(28px + var(--dsh-content-font-delta,0px));padding:6px;border:0;border-radius:var(--dsw-radius-sm,8px);background:transparent;color:var(--dsw-alias-label-tertiary);cursor:pointer}
+.po-fav-action svg{width:calc(15px + var(--dsh-content-font-delta,0px));height:calc(15px + var(--dsh-content-font-delta,0px))}
+@media(hover:hover){.po-fav-action:hover{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-secondary)}.po-fav-action[aria-pressed=true]:hover{color:var(--dsw-alias-brand-primary)}}
+.po-fav-action[aria-pressed=true]{color:var(--dsw-alias-brand-primary)}
+.po-fav-action:focus-visible{outline:2px solid var(--dsw-alias-border-l3,#9ca3af);outline-offset:2px}
 .po-popover,.po-notice{--po-surface:#ffffff;--po-fg:#1f2328;--po-muted:#6b7280;--po-border:rgba(15,23,42,.12);--po-hover:rgba(15,23,42,.06);--po-active:rgba(15,23,42,.09);--po-shadow:0 10px 28px rgba(15,23,42,.16),0 2px 6px rgba(15,23,42,.08)}
 body[data-ds-dark-theme] .po-popover,body[data-ds-dark-theme] .po-notice{--po-surface:#232427;--po-fg:#ececee;--po-muted:#9b9ca0;--po-border:rgba(255,255,255,.12);--po-hover:rgba(255,255,255,.08);--po-active:rgba(255,255,255,.12);--po-shadow:0 10px 28px rgba(0,0,0,.48),0 2px 6px rgba(0,0,0,.35)}
 .po-popover{position:absolute;right:0;bottom:calc(100% + 8px);z-index:1200;box-sizing:border-box;width:max-content;min-width:240px;max-width:min(360px,calc(100vw - 24px));max-height:min(440px,calc(100vh - 96px));overflow:auto;padding:8px;border:1px solid var(--po-border);border-radius:12px;background:var(--po-surface);box-shadow:var(--po-shadow);color:var(--po-fg);font-size:12px;line-height:18px}
@@ -634,6 +709,11 @@ body[data-ds-dark-theme] .po-popover,body[data-ds-dark-theme] .po-notice{--po-su
 .po-history-copy-icon{width:24px;height:24px;flex:none}
 .po-mini-label{color:var(--dsw-alias-label-tertiary);font-size:11px;line-height:16px;margin-bottom:3px}
 .po-history-text{margin:0;color:var(--dsw-alias-label-secondary);font-size:12px;line-height:18px;overflow-wrap:anywhere}
+.po-favorites{display:flex;flex-direction:column;gap:8px;min-width:0}
+.po-favorites+.po-favorites{padding-top:14px;border-top:1px solid var(--dsw-alias-border-l2)}
+.po-favorites h3{display:flex;align-items:center;gap:6px}
+.po-favorites h3 svg{color:var(--dsw-alias-brand-primary)}
+.po-favorite-text{color:var(--dsw-alias-label-primary);white-space:pre-wrap}
 .po-badge{display:inline-block;padding:1px 6px;border-radius:999px;background:var(--dsw-alias-bg-layer-2,var(--dsw-alias-bg-module-platform));color:var(--dsw-alias-label-tertiary);font-size:10.5px;line-height:16px}
 .po-settings{display:flex;flex-direction:column;gap:12px;max-width:860px;color:var(--dsw-alias-label-primary);container-type:inline-size}
 .po-settings h2{margin:0;font-size:16px;line-height:24px;font-weight:500}
@@ -812,6 +892,15 @@ body[data-ds-dark-theme] .po-popover,body[data-ds-dark-theme] .po-notice{--po-su
       strokeLinecap: 'round',
       strokeLinejoin: 'round',
     }))
+    const FAVORITE_PATH = 'M12 3.6l2.63 5.33 5.88.86-4.26 4.15 1.01 5.86L12 17.03l-5.26 2.77 1.01-5.86L3.49 9.79l5.88-.86L12 3.6z'
+    const FavoriteIcon = ({ size = 15, filled = false }) => svg(size, h('path', {
+      d: FAVORITE_PATH,
+      fill: filled ? 'currentColor' : 'none',
+      stroke: 'currentColor',
+      strokeWidth: filled ? 0 : 1.6,
+      strokeLinejoin: 'round',
+    }))
+    const favoriteSvg = (filled) => `<svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true" focusable="false"><path d="${FAVORITE_PATH}" fill="${filled ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="${filled ? 0 : 1.6}" stroke-linejoin="round"></path></svg>`
     const Spinner = () => h('svg', {
       width: 14,
       height: 14,
@@ -999,6 +1088,35 @@ body[data-ds-dark-theme] .po-popover,body[data-ds-dark-theme] .po-notice{--po-su
             : h('button', { className: 'po-btn-danger', type: 'button', onClick: () => setArmed(true) }, '清空历史'),
         ) : null,
       )
+    }
+
+    function FavoritesPanel({ favorites, onCopy, onDelete }) {
+      if (!Array.isArray(favorites) || favorites.length === 0) {
+        return h('div', { className: 'po-empty' }, '暂无收藏。在消息下方点击星标即可收藏。')
+      }
+      return h('div', null, ...favorites.map((favorite) => h('div', {
+        key: `${favorite.createdAt}:${favorite.text}`,
+        className: 'po-history-item',
+      },
+      h('div', { className: 'po-history-meta' },
+        h('span', null, formatTime(favorite.createdAt)),
+        h('span', { className: 'po-badge' }, '已收藏'),
+      ),
+      h('div', { className: 'po-history-column-head' },
+        h('div', { className: 'po-mini-label' }, '提示词'),
+        onCopy ? h('button', {
+          className: 'po-icon-btn po-history-copy-icon', type: 'button',
+          'aria-label': '复制收藏的提示词', title: '复制提示词',
+          onClick: () => onCopy(favorite),
+        }, h(CopyIcon, { size: 15 })) : null,
+      ),
+      h('p', { className: 'po-history-text po-favorite-text' }, favorite.text),
+      onDelete ? h('div', { className: 'po-row' },
+        h('button', {
+          className: 'po-btn-danger', type: 'button',
+          onClick: () => onDelete(favorite),
+        }, '取消收藏'),
+      ) : null)))
     }
 
     /* ------------------------------------------------------------------ */
@@ -2138,6 +2256,7 @@ body[data-ds-dark-theme] .po-popover,body[data-ds-dark-theme] .po-notice{--po-su
       const saved = useSettings()
       const defaults = useDefaults()
       const history = useHistory()
+      const favorites = useFavorites()
       const useWorkspaces = props === undefined ? undefined : props.useWorkspaces
       const workspaceItems = typeof useWorkspaces === 'function'
         ? useWorkspaces((state) => (Array.isArray(state?.items) ? state.items : []))
@@ -2161,6 +2280,7 @@ body[data-ds-dark-theme] .po-popover,body[data-ds-dark-theme] .po-notice{--po-su
       const [models, setModels] = React.useState([])
       const [modelsNote, setModelsNote] = React.useState('')
       const [notice, setNotice] = React.useState('')
+      const [favoriteNotice, setFavoriteNotice] = React.useState('')
       const [savedFlash, setSavedFlash] = React.useState('')
       const [defaultsError, setDefaultsError] = React.useState('')
       const [loadingDefaults, setLoadingDefaults] = React.useState(defaults === null)
@@ -2371,6 +2491,11 @@ body[data-ds-dark-theme] .po-popover,body[data-ds-dark-theme] .po-notice{--po-su
       const copyHistory = async (record, version) => {
         const ok = await copyText(version === 'original' ? record.original : record.optimized)
         setNotice(ok ? '已复制到剪贴板' : '复制失败，请手动选择文本')
+      }
+
+      const copyFavorite = async (favorite) => {
+        const ok = await copyText(favorite.text)
+        setFavoriteNotice(ok ? '已复制到剪贴板，可粘贴到输入框复用' : '复制失败，请手动选择文本')
       }
 
       const modelValue = general.model === null ? 'session' : JSON.stringify(general.model)
@@ -2661,26 +2786,45 @@ body[data-ds-dark-theme] .po-popover,body[data-ds-dark-theme] .po-notice{--po-su
         )
 
       const historyTab = h('div', { className: 'po-card' },
-        h('div', { className: 'po-row-between' },
-          h('div', null,
-            h('h3', null, '本机历史'),
-            h('p', { className: 'po-help', style: { maxWidth: 620 } },
-              '最近 30 条，按时间倒序。可复制原稿或优化稿，不保存附件。')),
-          general.historyEnabled ? null : h('span', { className: 'po-badge' }, '记录已关闭，不再新增')),
-        notice === '' ? null : h('p', { className: 'po-help', role: 'status' }, notice),
-        h(HistoryPanel, {
-          history,
-          onCopy: copyHistory,
-          onDelete: (record) => {
-            deleteHistoryRecord(record.id)
-            setNotice('已删除一条记录')
-          },
-          onClear: () => {
-            clearHistoryRecords()
-            setNotice('已清空历史')
-          },
-          emptyText: '暂无历史。成功回填后会记录在这里。',
-        }),
+        h('section', { className: 'po-favorites' },
+          h('div', { className: 'po-row-between' },
+            h('div', null,
+              h('h3', null, h(FavoriteIcon, { size: 15, filled: true }), '收藏的提示词'),
+              h('p', { className: 'po-help', style: { maxWidth: 620 } },
+                '在消息下方点击星标收藏，再点一次取消。可复制后粘贴到输入框复用。')),
+            favorites.length === 0 ? null : h('span', { className: 'po-badge' }, `${favorites.length} 条`)),
+          favoriteNotice === '' ? null : h('p', { className: 'po-help', role: 'status' }, favoriteNotice),
+          h(FavoritesPanel, {
+            favorites,
+            onCopy: copyFavorite,
+            onDelete: (favorite) => {
+              removeFavoritePrompt(favorite.text)
+              setFavoriteNotice('已取消收藏')
+            },
+          }),
+        ),
+        h('section', { className: 'po-favorites' },
+          h('div', { className: 'po-row-between' },
+            h('div', null,
+              h('h3', null, '本机历史'),
+              h('p', { className: 'po-help', style: { maxWidth: 620 } },
+                '最近 30 条，按时间倒序。可复制原稿或优化稿，不保存附件。')),
+            general.historyEnabled ? null : h('span', { className: 'po-badge' }, '记录已关闭，不再新增')),
+          notice === '' ? null : h('p', { className: 'po-help', role: 'status' }, notice),
+          h(HistoryPanel, {
+            history,
+            onCopy: copyHistory,
+            onDelete: (record) => {
+              deleteHistoryRecord(record.id)
+              setNotice('已删除一条记录')
+            },
+            onClear: () => {
+              clearHistoryRecords()
+              setNotice('已清空历史')
+            },
+            emptyText: '暂无历史。成功回填后会记录在这里。',
+          }),
+        ),
       )
 
       const contextTab = h('div', { className: 'po-card' },
@@ -2751,12 +2895,128 @@ body[data-ds-dark-theme] .po-popover,body[data-ds-dark-theme] .po-notice{--po-su
       )
     }
 
+    const FAVORITE_ACTION_SELECTOR = '[data-clock="start"]'
+    const FAVORITE_BUTTON_CLASS = 'po-fav-action'
+    const FAVORITE_ARM_KEY = '__dshPromptOptimizerFavoriteActions'
+
+    /*
+     * The host's user-message action row is not exposed as a slot in this DSH
+     * build, so add the star as a sibling of the existing time and copy
+     * controls. The observer re-inserts it if React replaces the row.
+     */
+    function installFavoriteActions() {
+      if (
+        typeof window === 'undefined'
+        || typeof document === 'undefined'
+        || typeof MutationObserver === 'undefined'
+      ) return
+
+      const previous = window[FAVORITE_ARM_KEY]
+      if (previous !== undefined && previous !== null && typeof previous.dispose === 'function') {
+        try { previous.dispose() } catch { /* stale enhancer */ }
+      }
+
+      const buttonOf = (row) => {
+        for (const child of row.children) {
+          if (child.tagName === 'BUTTON' && child.classList.contains(FAVORITE_BUTTON_CLASS)) return child
+        }
+        return null
+      }
+      const promptTextOf = (row) => {
+        const holder = row.parentElement
+        if (holder === null) return ''
+        const bubble = holder.querySelector('[data-message-bubble]')
+        if (bubble === null) return ''
+        return (bubble.textContent || '').trim()
+      }
+      const paint = (button, text) => {
+        const active = text !== '' && isFavoritePrompt(text)
+        const label = active ? '取消收藏' : '收藏提示词'
+        const icon = active ? 'filled' : 'outline'
+        if (button.getAttribute('aria-pressed') !== String(active)) {
+          button.setAttribute('aria-pressed', active ? 'true' : 'false')
+        }
+        if (button.getAttribute('aria-label') !== label) button.setAttribute('aria-label', label)
+        if (button.getAttribute('title') !== label) button.setAttribute('title', label)
+        if (button.dataset.poFavoriteIcon !== icon) {
+          button.dataset.poFavoriteIcon = icon
+          button.innerHTML = favoriteSvg(active)
+        }
+      }
+      const syncRow = (row) => {
+        if (row === null || !row.isConnected) return
+        let button = buttonOf(row)
+        const text = promptTextOf(row)
+        if (text === '') {
+          if (button !== null) button.remove()
+          return
+        }
+        if (button === null) {
+          const copy = Array.from(row.children).find((child) => (
+            child.tagName === 'BUTTON' && !child.classList.contains(FAVORITE_BUTTON_CLASS)
+          )) ?? null
+          button = document.createElement('button')
+          button.type = 'button'
+          button.className = FAVORITE_BUTTON_CLASS
+          button.setAttribute('aria-pressed', 'false')
+          button.setAttribute('data-po-favorite-action', '')
+          button.addEventListener('click', () => {
+            if (!button.isConnected) return
+            const currentRow = button.parentElement
+            if (currentRow === null) return
+            const current = promptTextOf(currentRow)
+            if (current !== '') toggleFavoritePrompt(current)
+          })
+          row.insertBefore(button, copy)
+        }
+        paint(button, text)
+      }
+      const syncAll = () => {
+        for (const row of document.querySelectorAll(FAVORITE_ACTION_SELECTOR)) syncRow(row)
+        for (const button of document.querySelectorAll(`.${FAVORITE_BUTTON_CLASS}`)) {
+          const row = button.parentElement
+          if (row === null || !row.matches(FAVORITE_ACTION_SELECTOR)) button.remove()
+        }
+      }
+      const observer = new MutationObserver((records) => {
+        const rows = new Set()
+        for (const record of records) {
+          for (const node of record.addedNodes) {
+            if (node.nodeType !== 1) continue
+            if (node.matches(FAVORITE_ACTION_SELECTOR)) rows.add(node)
+            for (const row of node.querySelectorAll(FAVORITE_ACTION_SELECTOR)) rows.add(row)
+          }
+          const target = record.target
+          if (target.nodeType === 1) {
+            if (target.matches(FAVORITE_ACTION_SELECTOR)) rows.add(target)
+            for (const node of record.removedNodes) {
+              if (node.nodeType !== 1 || !node.classList || !node.classList.contains(FAVORITE_BUTTON_CLASS)) continue
+              const row = target.closest(FAVORITE_ACTION_SELECTOR)
+              if (row !== null) rows.add(row)
+            }
+          }
+        }
+        for (const row of rows) syncRow(row)
+      })
+      observer.observe(document.documentElement || document, { childList: true, subtree: true })
+      const unsubscribe = subscribeFavorites(syncAll)
+      syncAll()
+      window[FAVORITE_ARM_KEY] = {
+        dispose() {
+          try { observer.disconnect() } catch { /* already disconnected */ }
+          try { unsubscribe() } catch { /* already unsubscribed */ }
+          for (const button of document.querySelectorAll(`.${FAVORITE_BUTTON_CLASS}`)) button.remove()
+        },
+      }
+    }
+
     return {
       inject: ['slots', 'conversation'],
 
       apply(ctx) {
         activeClientContext = ctx
         ensureStyles()
+        installFavoriteActions()
         ctx.slots.inject(SLOT, () => ctx.slots.register(
           { name: SLOT, id: 'prompt-optimizer', order: ORDER },
           OptimizeControl,
