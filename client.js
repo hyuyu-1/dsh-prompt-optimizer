@@ -740,7 +740,7 @@ body[data-ds-dark-theme] .po-popover,body[data-ds-dark-theme] .po-notice{--po-su
 .po-root .po-icon-only{flex:none;color:var(--po-accent);width:30px;height:30px;border-radius:9px}
 .po-root .po-primary:not([aria-disabled]):hover,.po-root .po-primary[aria-busy=true]{background:var(--po-tint)}
 .po-root .po-primary:not([aria-disabled]):active{transform:scale(.94)}
-.po-profession{min-width:0;max-width:160px}
+.po-profession{min-width:0;max-width:200px}
 .po-btn-label{overflow:hidden;text-overflow:ellipsis}
 .po-profession svg{flex:none;transition:transform 160ms ease}
 .po-profession[aria-expanded=true] svg{transform:rotate(180deg)}
@@ -2208,6 +2208,12 @@ body[data-ds-dark-theme] .po-popover,body[data-ds-dark-theme] .po-notice{--po-su
         : null
 
       const selectedProfessionName = professionName(displayProfession, defaults, settings.promptOverrides)
+      const professionResources = mergePromptResources(defaults, settings.promptOverrides)
+      const pairedTone = displayProfession === 'auto'
+        ? undefined
+        : professionResources?.industries?.find((item) => isObject(item) && item.id === displayProfession)?.tone
+      const selectedToneId = TONE_IDS.includes(pairedTone) ? pairedTone : settings.tone
+      const selectedToneName = TONES[selectedToneId]?.name ?? selectedToneId
       return h('div', { className: 'po-root', ref: rootRef, onBlur: (e) => { if (!e.currentTarget.contains(e.relatedTarget)) setMenu('none') } },
         h('span', { className: 'po-sr', role: 'status', 'aria-live': 'polite' },
           running ? '正在优化，可点击取消' : notice?.kind === 'done' ? notice.text : lastMeta === null ? '' : `优化完成，模式 ${MODE_LABELS[lastMeta.mode] ?? '未识别'}`),
@@ -2217,11 +2223,13 @@ body[data-ds-dark-theme] .po-popover,body[data-ds-dark-theme] .po-notice{--po-su
           ref: triggerRef,
           'aria-haspopup': 'menu',
           'aria-expanded': menu === 'profession' ? 'true' : 'false',
-          'aria-label': `身份（${selectedProfessionName}）`,
-          title: `选择身份 · ${selectedProfessionName}`,
+          'aria-label': `身份与口吻：${selectedProfessionName} - ${selectedToneName}`,
+          title: `选择身份 · ${selectedProfessionName} - ${selectedToneName}`,
           onClick: (event) => openMenu('profession', event),
         }, h('span', { className: 'po-btn-label' },
-          '身份（', h('span', { style: { fontWeight: 800, WebkitTextStroke: '0.2px currentColor' } }, selectedProfessionName), '）'),
+          h('span', { style: { fontWeight: 800, WebkitTextStroke: '0.2px currentColor' } }, selectedProfessionName),
+          ' - ',
+          selectedToneName),
         h(ChevronIcon, { size: 11 })),
         h('button', {
           className: 'po-btn po-primary po-icon-only',
