@@ -1579,12 +1579,10 @@ async function handleOptimize(ctx, req, res) {
  * @returns True when the request may proceed.
  */
 function guard(ctx, req, res, method) {
-  const rejection = ctx.connection.requestRejection(req)
-  if (rejection !== undefined) {
-    res.statusCode = rejection
-    res.end()
-    return false
-  }
+  // WebServer already authenticates every named route (auth defaults to
+  // "required") and rejects untrusted Host/Origin requests before dispatch.
+  // Do not re-admit here: calling ctx.connection members without declaring
+  // their inject dependencies throws and turns the route into an empty 400.
   if (req.method !== method) {
     res.setHeader('allow', method)
     sendError(res, 405, 'METHOD_NOT_ALLOWED', '请求方法不受支持')

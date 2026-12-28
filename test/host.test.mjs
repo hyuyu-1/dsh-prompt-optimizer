@@ -57,7 +57,7 @@ function makeContext(options = {}) {
         return () => routes.delete(path)
       },
     },
-    connection: { requestRejection: () => undefined },
+    ...(options.connection === undefined ? {} : { connection: options.connection }),
     sessions: { get: (id) => (id === 'session-1' ? session : undefined) },
     llm: {
       listModels: async () => options.models ?? [],
@@ -314,6 +314,37 @@ test('defaults route returns prompt resources', async () => {
   assert.equal(body.industries.length, 11)
   assert.equal(body.industries.find((item) => item.id === 'ui')?.group, '设计组')
   assert.equal(body.industries.find((item) => item.id === 'product')?.group, '产品组')
+})
+
+test('routes work without accessing ctx.connection', async () => {
+  const { routes } = makeContext({ connection: {} })
+  const handler = routes.get('/prompt-optimizer/defaults')
+  const req = makeRequest(undefined, 'GET')
+  const res = makeResponse()
+  await handler(req, res)
+  assert.equal(res.statusCode, 200)
+})
+
+test('optimize succeeds without accessing ctx.connection', async () => {
+  const { routes, calls } = makeContext({
+    connection: {},
+    stream: () => streamOf('把悬浮框改成正圆。'),
+  })
+  const { status, body } = await callOptimize(routes, baseBody({ attachmentCount: 0 }))
+  assert.equal(status, 200)
+  assert.equal(body.optimizedPrompt, '把悬浮框改成正圆。')
+  assert.equal(calls.prepare.length, 1)
+  assert.equal(calls.stream.length, 1)
+})
+
+test('unsupported methods still receive a JSON 405', async () => {
+  const { routes } = makeContext()
+  const handler = routes.get('/prompt-optimizer/defaults')
+  const req = makeRequest({}, 'POST')
+  const res = makeResponse()
+  await handler(req, res)
+  assert.equal(res.statusCode, 405)
+  assert.equal(JSON.parse(res.body).code, 'METHOD_NOT_ALLOWED')
 })
 
 test('context preview keeps runtime placeholders complete and never calls a model', async () => {
